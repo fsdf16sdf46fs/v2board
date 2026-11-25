@@ -25,6 +25,8 @@ class UserRoute
             $router->post('/removeActiveSession', 'V1\\User\\UserController@removeActiveSession');
             // App：自研客户端（V2Pass）检查更新，需要登录
             $router->get ('/app/getVersion', 'V1\\User\\AppController@getVersion');
+            // 自研客户端凭登录会话拉取节点配置（逻辑与订阅接口相同，见 ClientController@appConfig）
+            $router->get ('/app/getConfig', 'V1\\Client\\ClientController@appConfig');
             // Order
             $router->post('/order/save', 'V1\\User\\OrderController@save');
             $router->post('/order/checkout', 'V1\\User\\OrderController@checkout');

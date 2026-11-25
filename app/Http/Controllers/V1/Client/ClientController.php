@@ -5,6 +5,7 @@ namespace App\Http\Controllers\V1\Client;
 use App\Http\Controllers\Controller;
 use App\Jobs\UploadSubscribeRecordsJob;
 use App\Models\Tokenrequest;
+use App\Models\User;
 use App\Protocols\General;
 use App\Services\ServerService;
 use App\Services\UserService;
@@ -22,6 +23,31 @@ class ClientController extends Controller
 {
     public function subscribe(Request $request)
     {
+        // 自研客户端：UA 与后台「自研客户端 UA 白名单」中的某一行完全一致
+        $isSelfClient = $this->isSelfClientUA((string)$request->header('User-Agent'));
+        return $this->serve($request, $request->user, $isSelfClient);
+    }
+
+    // 自研客户端凭登录会话拉取节点配置：GET /api/v1/user/app/getConfig（user 中间件，见 UserRoute）。
+    // 客户端不再需要订阅地址/token。请求头 X-App-Tag 必须与「自研客户端 UA 白名单」某一行完全一致，
+    // 否则返回 410（客户端提示「当前客户端版本已停用」）。其余逻辑（封禁、多 IP、校园网、过期提示等）
+    // 与订阅接口完全相同。
+    public function appConfig(Request $request)
+    {
+        if (!$this->isSelfClientUA((string)$request->header('X-App-Tag'))) {
+            abort(410);
+        }
+        $user = User::find($request->user['id'] ?? 0);
+        if (!$user) {
+            abort(403, '未登录或登陆已过期');
+        }
+        // 每个用户的配置都不同：任何 CDN（含 Azure Front Door）都不能缓存
+        header('Cache-Control: no-store, private');
+        return $this->serve($request, $user, true);
+    }
+
+    private function serve(Request $request, $user, bool $isSelfClient)
+    {
 
         $client_ip = $request->ip();
 
@@ -33,7 +59,6 @@ class ClientController extends Controller
         }
 
         $servers = [];
-        $user = $request->user;
         $userService = new UserService();
 
         // === IP Sentinel: 黑名单检查 (暂时禁用，先测试记录上传功能) ===
@@ -65,9 +90,6 @@ class ClientController extends Controller
         //         }
         //     }
         // }
-
-        // 自研客户端：UA 与后台「自研客户端 UA 白名单」中的某一行完全一致
-        $isSelfClient = $this->isSelfClientUA((string)$request->header('User-Agent'));
 
         $ua = (string)$this->antiXss->xss_clean((string)$request->header('User-Agent'));
 
