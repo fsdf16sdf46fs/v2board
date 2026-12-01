@@ -72,6 +72,7 @@ class ResetTraffic extends Command
                         // year first day
                         case 3:
                             $this->resetByYearFirstDay($builder);
+                            break;
                         // year expire day
                         case 4:
                             $this->resetByExpireYear($builder);
@@ -107,18 +108,39 @@ class ResetTraffic extends Command
 
     private function resetByExpireYear($builder):void
     {
+        $today = date('m-d');
+        // 到期日是 2 月 29 日的，平年在 2 月 28 日重置，否则平年整年都不重置
+        $isFeb28OfCommonYear = $today === '02-28' && !date('L');
         $users = [];
         foreach ($builder->get() as $item) {
             $expireDay = date('m-d', $item->expired_at);
-            $today = date('m-d');
-            if ($expireDay === $today) {
-                array_push($users, $item->id);
-            }
+            if ($expireDay !== $today && !($isFeb28OfCommonYear && $expireDay === '02-29')) continue;
+            // 到期当天不重置（与按月重置一致）：今天就到期，续费时会按新周期清零
+            if (date('Y', $item->expired_at) === date('Y')) continue;
+            if ($this->cycleJustStarted($item, 365)) continue;
+            $users[] = $item->id;
         }
         User::whereIn('id', $users)->update([
             'u' => 0,
-            'd' => 0
+            'd' => 0,
+            'cycle_started_at' => time()
         ]);
+    }
+
+    /**
+     * 本流量周期开始还不满 $minDays 天（月 28 / 年 365，取最短的一个周期）。
+     *
+     * cycle_started_at 记录最近一次「按周期」清零：订单开通新周期（OrderService::buyByPeriod）和这里按到期日的清零。
+     * 重置包不算，不改它。按到期日重置的日期跟着到期日走，而赠送天数、月底 +1 month 溢出都会挪动到期日：
+     *   - 新购/变更送 N 天：开通时已清零，第 N 天又碰上到期日对应的日期；
+     *   - 两次重置之间提前续费送 N 天：重置日从 4 号挪到 14 号，离上次清零才 10 天又清零。
+     * 这两种都只是周期被拉长，不该多给一份流量。字段为 NULL（老数据）时不跳过，行为同以前。
+     */
+    private function cycleJustStarted($user, int $minDays): bool
+    {
+        if (!$user->cycle_started_at) return false;
+        $startDay = strtotime(date('Y-m-d', $user->cycle_started_at));
+        return strtotime('today') - $startDay < $minDays * 86400;
     }
 
     private function resetByYearFirstDay($builder):void
@@ -144,33 +166,21 @@ class ResetTraffic extends Command
     private function resetByExpireDay($builder):void
     {
         $lastDay = date('d', strtotime('last day of +0 months'));
+        $today = date('d');
         $users = [];
         foreach ($builder->get() as $item) {
             $expireDay = date('d', $item->expired_at);
-            $expireMonth = date('m', $item->expired_at);
-            $expireYear = date('Y', $item->expired_at);
-            $today = date('d');
-
-            $currentMonth = date('m');
-            $currentYear = date('Y');
-
-            if ($expireDay === $today) {
-                if ($expireMonth == $currentMonth && $expireYear == $currentYear) {
-                    continue;
-                }
-                array_push($users, $item->id);
-            }
-
-            if (($today === $lastDay) && $expireDay >= $lastDay) {
-                if ($expireMonth == $currentMonth && $expireYear == $currentYear) {
-                    continue;
-                }
-                array_push($users, $item->id);
-            }
+            // 到期日是 29/30/31 号的，在没有这一天的月份于月末最后一天重置
+            if ($expireDay !== $today && !($today === $lastDay && $expireDay >= $lastDay)) continue;
+            // 到期当月不重置：本月就到期，续费时会按新周期清零
+            if (date('Y-m', $item->expired_at) === date('Y-m')) continue;
+            if ($this->cycleJustStarted($item, 28)) continue;
+            $users[] = $item->id;
         }
         User::whereIn('id', $users)->update([
             'u' => 0,
-            'd' => 0
+            'd' => 0,
+            'cycle_started_at' => time()
         ]);
     }
 }

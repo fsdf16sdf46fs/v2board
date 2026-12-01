@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Coupon;
 use App\Models\Order;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 class CouponService
@@ -27,6 +28,12 @@ class CouponService
         $this->setPlanId($order->plan_id);
         $this->setUserId($order->user_id);
         $this->setPeriod($order->period);
+        // 「仅限新用户」「限定邀请人」两项原先只在预览接口 CouponController::check 里设置，
+        // 下单时这两个值为空：老用户绕过预览直接下单就能用新人券，限定邀请人的券则谁都用不了。
+        $user = User::find($order->user_id);
+        if (!$user) abort(500, __('Invalid coupon'));
+        $this->setUserOrderStatus($user);
+        $this->setUserInviterId($user);
         $this->check();
         switch ($this->coupon->type) {
             case 1:
@@ -86,9 +93,12 @@ class CouponService
 
     public function checkLimitUseWithUser():bool
     {
+        // 待支付的订单也算已使用（只排除已取消）：下单接口「有未完成订单不能再下单」的检查不是原子的，
+        // 并发两次下单都能过；若不算待支付，两单都能用上「每人限 1 次」的券，付款后都会开通。
+        // 待支付单取消或 2 小时后自动取消即释放名额，正常用户不受影响。
         $usedCount = Order::where('coupon_id', $this->coupon->id)
             ->where('user_id', $this->userId)
-            ->whereNotIn('status', [0, 2])
+            ->where('status', '!=', 2)
             ->count();
         if ($usedCount >= $this->coupon->limit_use_with_user) return false;
         return true;

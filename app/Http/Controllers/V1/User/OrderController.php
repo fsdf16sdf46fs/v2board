@@ -145,6 +145,14 @@ class OrderController extends Controller
         }
 
         DB::beginTransaction();
+        // 开头那次「有未完成订单」检查不是原子的，并发两次下单都能通过，各建一张待支付单：
+        // 优惠券「每人限 N 次」、活动赠送「每人限 1 次」都靠「同一时刻只有一张未完成订单」兜底。
+        // 锁住用户行后再查一次，把同一用户的下单串行化。
+        User::where('id', $user->id)->lockForUpdate()->first();
+        if ($userService->isNotCompleteOrderByUserId($user->id)) {
+            DB::rollBack();
+            abort(500, __('You have an unpaid or pending order, please try again later or cancel it'));
+        }
         $order = new Order();
         $orderService = new OrderService($order);
         $order->user_id = $request->user['id'];

@@ -443,21 +443,15 @@ class OrderService
             $this->user->expired_at = time();
         }
         $this->user->transfer_enable = $plan->transfer_enable * 1073741824;
-        // 从一次性转换到循环
-        if ($this->user->expired_at === NULL) $this->buyByResetTraffic();
-        // 新购
-        if ($order->type === 1) $this->buyByResetTraffic();
-
-
-        // 到期当天续费刷新流量
-        $expireDay = date('d', $this->user->expired_at);
-        $expireMonth = date('m', $this->user->expired_at);
-        $today = date('d');
-        $currentMonth = date('m');
-        if ($order->type === 2 && $expireMonth == $currentMonth && $expireDay === $today ) {
+        // 新周期从今天开始时才清零流量，并记下本流量周期的起点：
+        //   新购、变更（上面已把到期时间置为现在）、一次性转循环（到期时间为 NULL）、到期当天或过期后才续费。
+        // 提前续费只把到期时间往后顺延，流量和周期起点都不动 —— 否则提前续费会立刻多给一份流量。
+        // cycle_started_at 给 reset:traffic 用：本周期开始不满一个重置周期时，碰到到期日对应的日期也不清零
+        // （赠送天数、月底 +1 month 溢出会挪动到期日，详见 ResetTraffic::cycleJustStarted）。
+        if ((int)$order->type === 1 || $this->user->expired_at === NULL || $this->user->expired_at < strtotime('tomorrow')) {
             $this->buyByResetTraffic();
+            $this->user->cycle_started_at = time();
         }
-
 
         $this->user->plan_id = $plan->id;
         $this->user->group_id = $plan->group_id;
