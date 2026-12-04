@@ -720,6 +720,8 @@ rules:
   - 'DOMAIN-SUFFIX,mexc.com,☁️azure,no-resolve'
   - 'DOMAIN-SUFFIX,engagelab.cc,☁️azure,no-resolve'
   - 'DOMAIN-SUFFIX,theengagelab.com,☁️azure,no-resolve'
+  # Google Antigravity 功能开关
+  - 'DOMAIN,antigravity-unleash.goog,🌎谷歌系,no-resolve'
   # Gemini（google/gemini 必须在 RULE-SET,direct 之前：direct.txt 含 fonts.gstatic.com 等谷歌字体/静态域名，直连会挂）
   - 'RULE-SET,google,🌎谷歌系,no-resolve'
   - 'RULE-SET,gemini,🌎谷歌系,no-resolve'
